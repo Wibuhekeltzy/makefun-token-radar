@@ -1,3 +1,7 @@
 out/
 transcripts.tar.gz
 *.log
+board.json
+dashboard/data.js
+dossier.json
+out/
