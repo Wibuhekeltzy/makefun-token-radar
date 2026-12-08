@@ -3,7 +3,7 @@
 // Row tuple: [rank, slug, name, category, chains, tvlUsd, change7d,
 //   listedAt, watchlist(0/1), impliedUsd, compMultiple, launchPrior,
 //   momentumFactor, ageFactor, sizeFactor, confidence]
-// Comp tuple: [category, tokenedSamples, medianMcapTvl, multipleUsed, prior]
+// Comp: [cat,n,median,used,prior,lo,hi,peers n<=3] Audit: [scan,comps,med,excl,elig,merged,token,noToken,ranked,reasons]
 // Traded tuple: [name, symbol, category, mcapUsd, tvlUsd, mcapTvl]
 (function () {
   "use strict";
@@ -117,8 +117,8 @@
       '<h1>Pre-token protocols, <span class="thin">priced before they launch.</span></h1>' +
       '<p class="sub">Every protocol that records no token and is not a wrapped, staked, bridged or ' +
       "exchange product of one that trades — ranked by implied launch value, farm plan included. " +
-      D.audit[0] + " scanned · " + D.audit[3] + " products excluded · " + D.audit[1] +
-      " tokened peers price the board.</p>" +
+      D.audit[0] + " scanned · " + D.audit[6] + " record a token · " + D.audit[7] +
+      " record none · " + D.audit[8] + " ranked.</p>" +
       '<div class="kpis">' +
       '<div class="kpi"><div class="n">' + D.rows.length + '</div><div class="l">ranked</div></div>' +
       '<div class="kpi"><div class="n"><em>' + D.watchlistCount + "/" + D.watchlistCount +
@@ -178,30 +178,72 @@
       r[15] + '%"></i></div></td></tr>';
   }
 
+  // Eligibility defense (mirrors main.ts).
+  function defenseNote(r) {
+    var n = [];
+    if (!r[8]) n.push("Off-watchlist: the house list is a floor, never a ceiling, and its " +
+      "parent-protocol test is not in the snapshot, so this row is priced as its own launch " +
+      "on the same no-token rule as every other row.");
+    if (r[3] === "Risk Curators") n.push("Risk Curator: snapshot TVL is vaults curated for " +
+      "clients, not the firm's own balance sheet — the 0.30 launch prior already haircuts " +
+      "most gross comp value away from a future token.");
+    if (r[1] === "usdd") n.push("On the house watchlist itself, category CDP, records no token " +
+      "(mcap/gecko/symbol null); the snapshot has no stablecoin flag, so excluding it would " +
+      "invent data the sealed snapshot does not contain.");
+    return n.join(" ");
+  }
+  function peerText(c) {
+    if (!c || c[1] === 0) return "No tokened peer in category: priced off the global median.";
+    var s = c[1] + " tokened peer" + (c[1] > 1 ? "s" : "") + ", mcap/TVL " +
+      c[5].toFixed(3) + "×–" + c[6].toFixed(3) + "×, median " + c[2].toFixed(3) +
+      "×, shrunk to " + c[3].toFixed(3) + "× used.";
+    if (c[7] && c[7].length) s += " Peers: " + c[7].map(function (p) {
+      return p[0] + " " + p[1].toFixed(3) + "×";
+    }).join(", ") + ".";
+    if (c[1] === 1) s += " Warning: n=1 — one peer is an anecdote; shrinkage to the " +
+      "global median does most pricing, treat the multiple as soft.";
+    return s;
+  }
+
   function methodology() {
     var compRows = D.comps.map(function (c) {
-      return "<tr><td>" + esc(c[0]) + '</td><td class="num">' + c[1] + '</td><td class="num">' +
+      return "<tr><td>" + esc(c[0]) + (c[1] === 1 ? ' <b title="single peer">n=1</b>' : "") +
+        '</td><td class="num">' + c[1] + '</td><td class="num">' +
         (c[2] === null ? "—" : c[2].toFixed(3) + "×") + '</td><td class="num">' + c[3].toFixed(3) +
         '×</td><td class="num">' + Math.round(c[4] * 100) + "%</td></tr>";
     }).join("");
+    // Ablation top 5: base vs adjusted.
+    var baseOrder = D.rows.slice().sort(function (a, b) {
+      return b[5] * b[10] - a[5] * a[10] || a[0] - b[0];
+    });
+    var baseRank = {};
+    baseOrder.forEach(function (r, i) { baseRank[r[1]] = i + 1; });
+    var ablation = D.rows.slice(0, 5).map(function (r) {
+      return "<tr><td>" + esc(r[2]) + '</td><td class="num">#' + baseRank[r[1]] + " · " +
+        money(Math.round(r[5] * r[10])) + '</td><td class="num">#' + r[0] + " · " +
+        money(r[9]) + "</td></tr>";
+    }).join("");
+    var reasons = D.audit[9].map(function (x) { return x[0] + " " + x[1]; }).join(" · ");
     var tradedRows = D.traded.map(function (t) {
       return "<tr><td><b>" + esc(t[0]) + '</b> <span class="mono">' + esc(t[1]) + "</span></td><td>" +
         esc(t[2]) + '</td><td class="num">' + money(t[3]) + '</td><td class="num">' + money(t[4]) +
         '</td><td class="num">' + t[5].toFixed(2) + "×</td></tr>";
     }).join("");
     return '<section class="block"><h2>How the board is priced — and audited</h2>' +
-      '<div class="audit"><span><b>' + D.audit[0] + "</b> protocols scanned</span>" +
-      "<span><b>" + D.audit[3] + "</b> wrapped/staked/bridge/CEX products excluded</span>" +
+      '<div class="audit"><span><b>' + D.audit[0] + "</b> scanned</span>" +
+      "<span><b>" + D.audit[6] + "</b> record a token (never ranked; <b>" + D.audit[1] +
+      "</b> with mcap&gt;0 price the board)</span>" +
+      "<span><b>" + D.audit[7] + "</b> record no token</span>" +
+      "<span><b>" + D.audit[3] + "</b> product-excluded (" + esc(reasons) + ")</span>" +
       "<span><b>" + D.audit[4] + "</b> eligible pre-token</span>" +
-      "<span><b>" + D.audit[5] + "</b> sibling listings merged to one brand row</span>" +
-      "<span><b>" + D.audit[1] + "</b> tokened peers in comp set</span>" +
+      "<span><b>" + D.audit[5] + "</b> sibling listings merged</span>" +
+      "<span><b>" + D.audit[8] + "</b> ranked — all eligible, no cutoff</span>" +
       "<span>global median mcap/TVL <b>" + D.audit[2].toFixed(3) + "×</b></span></div>" +
       "<p>Only the snapshot’s own figures: TVL, seven-day change, years tracked with no token " +
       "recorded, and what tokened peers in its category are worth per dollar of TVL. No hardcoded " +
       "names — change the snapshot and the board re-prices itself. The launch prior is the one " +
-      "judgement call: curators and RWA firms keep most value in the firm, user-facing protocols " +
-      "hand more of it to a token. Confidence also reflects comp depth: a multiple priced off " +
-      "many peers outranks one priced off a single anecdote.</p>" +
+      "judgement call: curators/RWA firms keep most value in the firm, user-facing protocols " +
+      "hand more to a token. Confidence reflects comp depth too.</p>" +
       '<div class="cols"><div class="panel"><h2>Category comp multiples</h2><table><thead><tr>' +
       '<th>Category</th><th class="num">Tokened peers</th><th class="num">Median mcap/TVL</th>' +
       '<th class="num">Used</th><th class="num">Launch prior</th></tr></thead><tbody>' +
@@ -211,7 +253,14 @@
       "ranked. They exist on this page only to price the ones still to come.</p>" +
       "<table><thead><tr><th>Protocol</th><th>Category</th><th class=\"num\">Mcap</th>" +
       '<th class="num">TVL</th><th class="num">Mcap/TVL</th></tr></thead><tbody>' +
-      tradedRows + "</tbody></table></div></div></section>";
+      tradedRows + "</tbody></table></div></div>" +
+      '<div class="panel"><h2>Ablation — base-only vs adjusted (top 5)</h2>' +
+      "<p style=\"color:var(--muted);font-size:13.5px\">Base = TVL × comp multiple alone. " +
+      "Adjusted adds launch prior, momentum, age, size. Priors move value a lot (curators " +
+      "especially) but barely move top-5 order — they do not invent the board.</p>" +
+      "<table><thead><tr><th>Protocol</th><th class=\"num\">Base rank · value</th>" +
+      '<th class="num">Adjusted rank · value</th></tr></thead><tbody>' +
+      ablation + "</tbody></table></div></section>";
   }
 
   function renderBoard(p) {
@@ -300,7 +349,9 @@
       "<h1>" + esc(r[2]) +
       (r[8] ? '<span class="badge watch">Watchlist</span>' : '<span class="badge early">Off-watchlist</span>') +
       '</h1><p class="sub">' + esc(r[4]) + " · tracked since " + esc(r[7] || "unknown") +
-      " · records no token in the " + esc(D.asOf) + " snapshot.</p></div>" +
+      " · records no token in the " + esc(D.asOf) + " snapshot.</p>" +
+      (defenseNote(r) ? '<p class="sub"><b>Eligibility:</b> ' + esc(defenseNote(r)) + "</p>" : "") +
+      "</div>" +
       '<div class="big-value"><div class="v">' + money(r[9]) + '</div><div class="l">implied launch value</div>' +
       '<div class="sens">sensitivity ' + sens[0] + " – " + sens[1] +
       " if the comp multiple moves ±40%</div></div></div>" +
@@ -328,6 +379,10 @@
       Math.max(1, Math.round(100 * r[0] / D.rows.length)) + "%</td></tr></table>" +
       '<p class="risk">Confidence blends watchlist membership, TVL scale, tracked age and ' +
       "positive momentum. It is a triage score for farming time, not a probability of launch.</p>" +
+      '<p class="risk"><b>Peers:</b> ' + esc(peerText(comp)) + "</p>" +
+      '<p class="risk"><b>Ablation:</b> base-only (TVL × multiple) ' +
+      money(Math.round(r[5] * r[10])) + " vs adjusted " + money(r[9]) +
+      " — priors/factors scale the value, they do not create the rank.</p>" +
       "</div></div>" +
       "<footer>Implied value = TVL × comp multiple × launch prior × momentum × age × size, " +
       "from the sealed snapshot alone. Records no token is not proof none exists.</footer>";

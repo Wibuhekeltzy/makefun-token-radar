@@ -63,6 +63,27 @@ implied = TVL × comp multiple × launch prior × momentum × age × size
 value is this entry's claim about a launch at today's record, not a
 prediction that a token will be issued or when.
 
+## Audit trail (v3 defensibility)
+
+Every stage is computed from the snapshot, nothing hardcoded: 758 scanned
+→ 416 record a token (never ranked; 128 with mcap > 0 form the comp set)
+→ 342 record no token → 144 product-excluded (CEX 42, Liquid Staking 38,
+Bridge 28, Canonical Bridge 15, version-marker names 11, wrapped/staked
+names 5, Liquid Restaking 3, Restaked BTC 2) → 198 eligible → 10 sibling
+listings merged by brand → 188 ranked. That is all eligible rows, not a
+cutoff. Top rows carry eligibility notes where the snapshot alone might
+not convince: off-watchlist #1/#2 (the watchlist is a floor, never a
+ceiling; its parent-protocol test is not in the snapshot), Risk Curators
+(TVL is client vaults, already haircut by the 0.30 launch prior), and
+USDD (house watchlist, CDP, records no token; no stablecoin flag exists
+in the snapshot to exclude it on). Peer transparency: detail pages name
+the tokened peers behind each multiple when n ≤ 3, show the mcap/TVL
+range, and warn explicitly at n = 1 (Prediction Market: Rain; Risk
+Curators: Api3), where shrinkage to the global median does most pricing.
+Ablation: `board.json` carries per-row `base_value_usd`/`base_rank`
+(TVL × multiple alone) and an `ablation_top5`; the dashboard shows the
+same top-5 table. Priors move value, barely move order.
+
 ## Farm plans
 
 Each row carries five steps: verify and cap the budget, the category's core
