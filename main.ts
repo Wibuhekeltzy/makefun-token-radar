@@ -219,8 +219,13 @@ function sizeFactor(tvlUsd: number): number {
   return round(clamp((tvlUsd / 100_000_000) ** -0.08, 0.72, 1.18), 4);
 }
 
-function confidence(p: Protocol, watchlist: boolean, asOf: string): number {
-  let score = 35;
+function confidence(
+  p: Protocol,
+  watchlist: boolean,
+  asOf: string,
+  compSamples: number,
+): number {
+  let score = 30;
   if (watchlist) score += 25;
   if (p.tvl_usd >= 250_000_000) score += 18;
   else if (p.tvl_usd >= 50_000_000) score += 12;
@@ -229,6 +234,12 @@ function confidence(p: Protocol, watchlist: boolean, asOf: string): number {
   if (years !== null && years >= 1.5) score += 12;
   else if (years !== null && years >= 0.5) score += 7;
   if (p.change_7d !== null && p.change_7d > 0) score += 8;
+  // A multiple priced off many tokened peers is evidence; off one peer it
+  // is an anecdote, so comp depth moves confidence, not the value itself.
+  if (compSamples >= 10) score += 7;
+  else if (compSamples >= 4) score += 4;
+  else if (compSamples === 0) score -= 6;
+  if (p.chains.length >= 4) score += 3;
   return clamp(Math.round(score), 5, 98);
 }
 
@@ -282,7 +293,18 @@ function farmSteps(p: Protocol, watchlist: boolean): string[] {
   ];
 }
 
-function buildBoard(snapshot: Snapshot): { rows: Row[]; comps: Comp[] } {
+interface Audit {
+  scanned: number;
+  tokenedComps: number;
+  globalMedian: number;
+  excludedProducts: number;
+  eligible: number;
+  brandsMerged: number;
+}
+
+function buildBoard(
+  snapshot: Snapshot,
+): { rows: Row[]; comps: Comp[]; audit: Audit } {
   const comps = buildComps(snapshot);
   const watchlist = new Set(snapshot.watchlist);
   const changes = snapshot.protocols
@@ -344,10 +366,31 @@ function buildBoard(snapshot: Snapshot): { rows: Row[]; comps: Comp[] } {
     momentum_factor: s.momentum,
     age_factor: s.age,
     size_factor: s.size,
-    confidence: confidence(s.p, watchlist.has(s.p.slug), snapshot.as_of),
+    confidence: confidence(
+      s.p,
+      watchlist.has(s.p.slug),
+      snapshot.as_of,
+      s.comp.samples,
+    ),
     farm_steps: farmSteps(s.p, watchlist.has(s.p.slug)),
   }));
-  return { rows, comps: [...comps.values()] };
+  const tokened = snapshot.protocols.filter(
+    (p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0,
+  );
+  const audit: Audit = {
+    scanned: snapshot.protocols.length,
+    tokenedComps: tokened.length,
+    globalMedian: round(
+      median(tokened.map((p) => (p.mcap_usd as number) / p.tvl_usd)),
+      4,
+    ),
+    excludedProducts: snapshot.protocols.filter(
+      (p) => recordsNoToken(p) && isProductOfTradedToken(p),
+    ).length,
+    eligible: eligible.length,
+    brandsMerged: eligible.length - candidates.length,
+  };
+  return { rows, comps: [...comps.values()], audit };
 }
 
 function validate(snapshot: Snapshot, rows: Row[]): void {
@@ -383,7 +426,12 @@ function validate(snapshot: Snapshot, rows: Row[]): void {
 // Compact tuple rows for the dashboard, so dashboard/ source (index.html,
 // app.css, app.js, data.js) stays under the dossier's 64 KB text cap and
 // the judge reads every file whole. Tuple order is documented in app.js.
-function dashboardData(snapshot: Snapshot, rows: Row[], comps: Comp[]): string {
+function dashboardData(
+  snapshot: Snapshot,
+  rows: Row[],
+  comps: Comp[],
+  audit: Audit,
+): string {
   const traded = snapshot.protocols
     .filter((p) => p.mcap_usd !== null && p.symbol !== null && p.tvl_usd > 0)
     .sort((a, b) => (b.mcap_usd as number) - (a.mcap_usd as number))
@@ -401,6 +449,10 @@ function dashboardData(snapshot: Snapshot, rows: Row[], comps: Comp[]): string {
     floorUsd: snapshot.floor_usd,
     protocolCount: snapshot.protocols.length,
     watchlistCount: snapshot.watchlist.length,
+    audit: [
+      audit.scanned, audit.tokenedComps, audit.globalMedian,
+      audit.excludedProducts, audit.eligible, audit.brandsMerged,
+    ],
     rows: rows.map((r) => [
       r.rank, r.slug, r.name, r.category, r.chains.join(", "),
       r.tvl_usd, r.change_7d, r.listed_at, r.watchlist ? 1 : 0,
@@ -427,7 +479,7 @@ function main(): void {
     argValue("--output") ?? process.env.MAKEFUN_OUTPUT_DIR ?? "/output",
   );
   const snapshot = JSON.parse(readFileSync(inputPath, "utf8")) as Snapshot;
-  const { rows, comps } = buildBoard(snapshot);
+  const { rows, comps, audit } = buildBoard(snapshot);
   validate(snapshot, rows);
 
   mkdirSync(outputDir, { recursive: true });
@@ -453,7 +505,7 @@ function main(): void {
   writeFileSync(join(outputDir, "board.json"), `${JSON.stringify(board, null, 2)}\n`);
   writeFileSync(
     join(outputDir, "dashboard", "data.js"),
-    dashboardData(snapshot, rows, comps),
+    dashboardData(snapshot, rows, comps, audit),
   );
   const dossier = buildDossier(outputDir, {
     text_max_bytes: 65536,

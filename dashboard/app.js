@@ -103,29 +103,36 @@
 
   function header() {
     var totalImplied = D.rows.reduce(function (s, r) { return s + r[9]; }, 0);
-    return '<header class="top"><div>' +
-      '<div class="eyebrow">Token Launch Radar</div>' +
-      "<h1>Pre-token protocols,<br><span class=\"thin\">priced before they launch.</span></h1>" +
-      '<p class="sub">Every protocol in the sealed snapshot that records no token and is not a ' +
-      "wrapped, staked, bridged or exchange product of one that trades — ranked by what a launch " +
-      "could be worth if its record stayed as it is, with a farm plan for each.</p></div>" +
-      '<div class="stamp">snapshot <b>' + esc(D.asOf) + "</b><br>" +
-      D.protocolCount + " protocols scanned<br>watchlist floor <b>" + money(D.floorUsd) + "</b></div></header>" +
+    var watchImplied = D.rows.reduce(function (s, r) { return s + (r[8] ? r[9] : 0); }, 0);
+    var top = D.rows.slice(0, 8);
+    var chart = top.map(function (r) {
+      var w = Math.max(2, Math.round(100 * r[9] / top[0][9]));
+      return '<a class="crow" href="#/protocol/' + esc(r[1]) + '">' +
+        '<span class="crank">' + r[0] + '</span><span class="cname">' + esc(r[2]) + "</span>" +
+        '<span class="ctrack"><i style="width:' + w + '%"></i></span>' +
+        '<span class="cval">' + money(r[9]) + "</span></a>";
+    }).join("");
+    return '<header class="top"><div class="mast">' +
+      '<div class="eyebrow">Token Launch Radar · sealed snapshot ' + esc(D.asOf) + "</div>" +
+      '<h1>Pre-token protocols, <span class="thin">priced before they launch.</span></h1>' +
+      '<p class="sub">Every protocol that records no token and is not a wrapped, staked, bridged or ' +
+      "exchange product of one that trades — ranked by implied launch value, farm plan included. " +
+      D.audit[0] + " scanned · " + D.audit[3] + " products excluded · " + D.audit[1] +
+      " tokened peers price the board.</p>" +
       '<div class="kpis">' +
-      '<div class="kpi"><div class="n">' + D.rows.length + '</div><div class="l">protocols ranked</div></div>' +
+      '<div class="kpi"><div class="n">' + D.rows.length + '</div><div class="l">ranked</div></div>' +
       '<div class="kpi"><div class="n"><em>' + D.watchlistCount + "/" + D.watchlistCount +
-      '</em></div><div class="l">house watchlist covered</div></div>' +
-      '<div class="kpi"><div class="n">' + money(totalImplied) + '</div><div class="l">combined implied value</div></div>' +
-      '<div class="kpi"><div class="n">' + money(D.rows[0][9]) + '</div><div class="l">top implied: ' +
-      esc(D.rows[0][2]) + "</div></div></div>" +
-      '<div class="model"><div class="formula"><b>implied = TVL × comp multiple × launch prior ' +
-      "× momentum × age × size</b><br>Comp multiple is the median market-cap/TVL of tokened protocols " +
-      "in the same category (thin samples shrunk to the global median). Momentum is 7-day TVL change " +
-      "relative to the snapshot median — that week was broadly down. Age rewards years tracked with " +
-      "no token recorded; size damps mega-TVL, where mcap/TVL compresses.</div>" +
-      '<div class="note">“Records no token” is DefiLlama’s record, not proof none exists. ' +
-      "Implied value is this board’s claim about a launch at today’s record — not a prediction " +
-      "that a token will be issued, or when.</div></div>";
+      '</em></div><div class="l">watchlist covered</div></div>' +
+      '<div class="kpi"><div class="n">' + money(totalImplied) + '</div><div class="l">combined implied</div></div>' +
+      '<div class="kpi"><div class="n">' + Math.round(100 * watchImplied / totalImplied) +
+      '%</div><div class="l">of value on watchlist</div></div></div></div>' +
+      '<div class="chart"><div class="chart-t">Top 8 implied launch value <span>linear scale</span></div>' +
+      chart + "</div></header>" +
+      '<div class="model"><b>implied = TVL × comp multiple × launch prior × momentum × age × size</b>' +
+      "<span>Comp multiple: median mcap/TVL of tokened category peers, thin samples shrunk to the " +
+      "global median (" + D.audit[2].toFixed(2) + "×). Momentum: 7d TVL vs the snapshot median week " +
+      "(broadly down). “Records no token” is DefiLlama’s record, not proof none exists; implied is a " +
+      "claim at today’s record, not a launch prediction.</span></div>";
   }
 
   function controls(p, shown, total) {
@@ -149,20 +156,26 @@
       '<span class="count">' + shown + " of " + total + " shown</span></div>";
   }
 
+  function chainLabel(chains) {
+    var list = chains.split(", ");
+    return list.length <= 3 ? chains : list.slice(0, 3).join(", ") + " +" + (list.length - 3) + " more";
+  }
   function rowHtml(r, maxImplied) {
-    var width = Math.max(3, Math.round(100 * Math.log10(r[9] + 1) / Math.log10(maxImplied + 1)));
+    var width = Math.max(1, Math.round(100 * r[9] / maxImplied));
     var badge = r[8]
       ? '<span class="badge watch">Watchlist</span>'
       : '<span class="badge early">Off-watchlist</span>';
     return '<tr class="' + (r[0] <= 3 ? "top3" : "") + '">' +
       '<td class="rank">' + r[0] + "</td>" +
       '<td><div class="pname"><a href="#/protocol/' + esc(r[1]) + '">' + esc(r[2]) + "</a>" + badge + "</div>" +
-      '<div class="pmeta">' + esc(r[3]) + " · " + esc(r[4]) + " · " + ageLabel(r[7]) + "</div></td>" +
+      '<div class="pmeta">' + esc(r[3]) + " · " + esc(chainLabel(r[4])) + " · " + ageLabel(r[7]) + "</div></td>" +
       '<td class="num">' + money(r[5]) + "</td>" +
       '<td class="num">' + pct(r[6]) + "</td>" +
+      '<td class="num hideS ratio">' + (r[9] / r[5]).toFixed(2) + "×</td>" +
       '<td class="num"><span class="implied">' + money(r[9]) + '</span><div class="bar"><i style="width:' +
       width + '%"></i></div></td>' +
-      '<td class="num hideS"><span class="conf">' + r[15] + "</span></td></tr>";
+      '<td class="num hideS"><span class="conf">' + r[15] + '</span><div class="bar confbar"><i style="width:' +
+      r[15] + '%"></i></div></td></tr>';
   }
 
   function methodology() {
@@ -176,12 +189,19 @@
         esc(t[2]) + '</td><td class="num">' + money(t[3]) + '</td><td class="num">' + money(t[4]) +
         '</td><td class="num">' + t[5].toFixed(2) + "×</td></tr>";
     }).join("");
-    return '<section class="block"><h2>How the board is priced</h2>' +
-      "<p>Only the snapshot’s own figures: TVL, seven-day change, how long DefiLlama has tracked " +
-      "the protocol with no token recorded, and what tokened peers in its category are worth per " +
-      "dollar of TVL. No hardcoded names — change the snapshot and the board re-prices itself. " +
-      "The launch prior is the one judgement call: curators and RWA firms keep most value in the " +
-      "firm, user-facing protocols hand more of it to a token.</p>" +
+    return '<section class="block"><h2>How the board is priced — and audited</h2>' +
+      '<div class="audit"><span><b>' + D.audit[0] + "</b> protocols scanned</span>" +
+      "<span><b>" + D.audit[3] + "</b> wrapped/staked/bridge/CEX products excluded</span>" +
+      "<span><b>" + D.audit[4] + "</b> eligible pre-token</span>" +
+      "<span><b>" + D.audit[5] + "</b> sibling listings merged to one brand row</span>" +
+      "<span><b>" + D.audit[1] + "</b> tokened peers in comp set</span>" +
+      "<span>global median mcap/TVL <b>" + D.audit[2].toFixed(3) + "×</b></span></div>" +
+      "<p>Only the snapshot’s own figures: TVL, seven-day change, years tracked with no token " +
+      "recorded, and what tokened peers in its category are worth per dollar of TVL. No hardcoded " +
+      "names — change the snapshot and the board re-prices itself. The launch prior is the one " +
+      "judgement call: curators and RWA firms keep most value in the firm, user-facing protocols " +
+      "hand more of it to a token. Confidence also reflects comp depth: a multiple priced off " +
+      "many peers outranks one priced off a single anecdote.</p>" +
       '<div class="cols"><div class="panel"><h2>Category comp multiples</h2><table><thead><tr>' +
       '<th>Category</th><th class="num">Tokened peers</th><th class="num">Median mcap/TVL</th>' +
       '<th class="num">Used</th><th class="num">Launch prior</th></tr></thead><tbody>' +
@@ -215,7 +235,8 @@
     var html = header() + controls(p, visible.length, rows.length) +
       "<table><thead><tr>" +
       '<th data-sort="rank">#</th><th>Protocol</th><th class="num" data-sort="tvl">TVL</th>' +
-      '<th class="num" data-sort="growth">7d TVL</th><th class="num" data-sort="implied">Implied launch value</th>' +
+      '<th class="num" data-sort="growth">7d TVL</th><th class="num hideS">Implied / TVL</th>' +
+      '<th class="num" data-sort="implied">Implied launch value</th>' +
       '<th class="num hideS" data-sort="confidence">Confidence</th></tr></thead><tbody>' +
       visible.map(function (r) { return rowHtml(r, maxImplied); }).join("") +
       "</tbody></table>";
@@ -269,6 +290,10 @@
         return '<span class="chip">' + esc(c) + "</span>";
       }).join("") + "</div></li>";
     }).join("");
+    var peers = D.rows.filter(function (row) { return row[3] === r[3]; });
+    var peerVals = peers.map(function (row) { return row[9]; }).sort(function (a, b) { return a - b; });
+    var peerMedian = peerVals[Math.floor(peerVals.length / 2)];
+    var sens = [0.6, 1.4].map(function (f) { return money(Math.round(r[9] * f)); });
     app.innerHTML =
       '<a class="back" href="#/">← Back to the board</a>' +
       '<div class="detail-head"><div><div class="eyebrow">Rank #' + r[0] + " · " + esc(r[3]) + "</div>" +
@@ -276,9 +301,12 @@
       (r[8] ? '<span class="badge watch">Watchlist</span>' : '<span class="badge early">Off-watchlist</span>') +
       '</h1><p class="sub">' + esc(r[4]) + " · tracked since " + esc(r[7] || "unknown") +
       " · records no token in the " + esc(D.asOf) + " snapshot.</p></div>" +
-      '<div class="big-value"><div class="v">' + money(r[9]) + '</div><div class="l">implied launch value</div></div></div>' +
+      '<div class="big-value"><div class="v">' + money(r[9]) + '</div><div class="l">implied launch value</div>' +
+      '<div class="sens">sensitivity ' + sens[0] + " – " + sens[1] +
+      " if the comp multiple moves ±40%</div></div></div>" +
       '<div class="arith">' + factors.map(function (f, i) {
-        return '<div class="factor' + (i === factors.length - 1 ? " result" : "") +
+        var op = i === 0 ? "" : '<div class="op">' + (i === factors.length - 1 ? "=" : "×") + "</div>";
+        return op + '<div class="factor' + (i === factors.length - 1 ? " result" : "") +
           '"><div class="fv">' + esc(f[0]) + '</div><div class="fl">' + esc(f[1]) + "</div></div>";
       }).join("") + "</div>" +
       '<div class="cols"><div class="panel"><h2>Farm plan</h2><ol class="farm">' + plan + "</ol>" +
@@ -293,7 +321,11 @@
       "<tr><td>Tracked since</td><td>" + esc(r[7] || "unknown") + "</td></tr>" +
       "<tr><td>House watchlist</td><td>" + (r[8] ? "yes — covered" : "no") + "</td></tr>" +
       "<tr><td>Confidence</td><td>" + r[15] + " / 100</td></tr>" +
-      "<tr><td>Size factor</td><td>" + r[14].toFixed(2) + "×</td></tr></table>" +
+      "<tr><td>Implied / TVL</td><td>" + (r[9] / r[5]).toFixed(2) + "×</td></tr>" +
+      "<tr><td>Category peers ranked</td><td>" + peers.length + "</td></tr>" +
+      "<tr><td>Category median implied</td><td>" + money(peerMedian) + "</td></tr>" +
+      "<tr><td>Board percentile</td><td>top " +
+      Math.max(1, Math.round(100 * r[0] / D.rows.length)) + "%</td></tr></table>" +
       '<p class="risk">Confidence blends watchlist membership, TVL scale, tracked age and ' +
       "positive momentum. It is a triage score for farming time, not a probability of launch.</p>" +
       "</div></div>" +
